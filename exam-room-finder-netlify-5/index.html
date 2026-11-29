@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Exam Room Finder</title>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--text:#1b1f2a;--muted:#667085;--accent:#3b5bdb;--ok:#0a7d4f;--bad:#c92a2a;--line:#e4e7ee}
+@media (prefers-color-scheme:dark){:root{--bg:#12141a;--card:#1c1f28;--text:#eceef4;--muted:#9aa1b2;--accent:#7c93ff;--ok:#4cd39a;--bad:#ff7b7b;--line:#2c303c;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+main{max-width:640px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:1.4rem;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+input[type=text],input[type=password]{width:100%;font-size:1.2rem;padding:12px;border:2px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text)}
+#usn{text-transform:uppercase;letter-spacing:1px;font-size:1.3rem}
+input:focus{outline:none;border-color:var(--accent)}
+button{font:inherit;padding:11px 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text);cursor:pointer}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.result{text-align:center}
+.room{font-size:4.5rem;font-weight:800;color:var(--ok);line-height:1.1;margin:6px 0}
+.label{color:var(--muted);font-size:.85rem;text-transform:uppercase;letter-spacing:1px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:14px;text-align:left}
+.grid div{background:var(--bg);border-radius:8px;padding:10px}
+.grid b{display:block;font-size:1.05rem}
+.err{color:var(--bad);font-weight:600;text-align:center}
+.timer{height:4px;background:var(--line);border-radius:2px;margin-top:14px;overflow:hidden}
+.timer i{display:block;height:100%;background:var(--accent);width:100%}
+details summary{cursor:pointer;font-weight:600}
+#reader{width:100%;margin-top:12px}
+small{color:var(--muted)}
+textarea{width:100%;margin-top:10px;font:inherit;font-size:.9rem;padding:10px;border:2px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text)}
+#exam{font-size:1rem;margin-top:6px}
+#exam,#pw{font-size:1rem;margin-top:8px}
+.roomrow{display:grid;grid-template-columns:110px 1fr auto;gap:8px;margin-top:10px;align-items:start}
+.roomrow input{font-size:1rem;text-transform:uppercase;margin:0}
+.roomrow textarea{margin:0}
+.x{padding:8px 10px}
+.roomrow .mid{display:flex;flex-direction:column;gap:6px}
+.roomrow .sb{text-transform:none;font-size:.9rem}
+.row input[type=text]{flex:1;min-width:140px}
+</style>
+</head>
+<body>
+<main>
+<h1>🎓 Exam Room Finder</h1>
+<p class="sub">Scan your ID card barcode or type your USN to find your exam room.</p>
+
+<div class="card">
+  <input type="text" id="usn" placeholder="Scan or type USN" autocomplete="off" autofocus>
+  <div class="row">
+    <button class="primary" id="go">Find my room</button>
+    <button id="cam">📷 Scan with camera</button>
+  </div>
+  <div id="reader"></div>
+</div>
+
+<div class="card" id="out" hidden></div>
+
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script>
+var $ = function(id){return document.getElementById(id)};
+function esc(x){return String(x).replace(/[<>&]/g,"")}
+var hideTimer = null;
+function show(html){
+  var box = $("out"); box.hidden = false; box.innerHTML = html;
+  clearTimeout(hideTimer);
+  var bar = box.querySelector(".timer i");
+  if(bar){ bar.style.transition = "width 10s linear"; setTimeout(function(){bar.style.width="0"},50); }
+  hideTimer = setTimeout(function(){ box.hidden = true; $("usn").value = ""; $("usn").focus(); }, 10000);
+}
+
+async function lookup(v){
+  v = (v || $("usn").value).trim().toUpperCase().replace(/\s/g,"");
+  if(!v) return;
+  try{
+    var res = await fetch("/api/seating?usn=" + encodeURIComponent(v), {cache:"no-store"});
+    if(res.status === 404){
+      show('<p class="err">No allotment found for ' + esc(v) + '.<br><small>Check the USN or contact the exam section.</small></p><div class="timer"><i></i></div>');
+      return;
+    }
+    if(!res.ok) throw new Error("bad");
+    var r = await res.json();
+    var cells = [["Exam",r.exam],["Block",r.block],["Floor",r.floor],["Subject",r.subject],["Date",r.date],["Time",r.time]]
+      .filter(function(x){return x[1]})
+      .map(function(x){return "<div><span class='label'>"+x[0]+"</span><b>"+esc(x[1])+"</b></div>"}).join("");
+    show('<div class="result"><div class="label">' + esc(v) + ' · Your room</div><div class="room">' + esc(r.room) +
+         '</div><div class="grid">' + cells + '</div><div class="timer"><i></i></div></div>');
+  }catch(e){
+    show('<p class="err">Could not reach the server. Please try again.</p><div class="timer"><i></i></div>');
+  }
+}
+$("go").onclick = function(){ lookup(); };
+$("usn").addEventListener("keydown", function(e){ if(e.key === "Enter") lookup(); });
+
+var scanner = null;
+$("cam").onclick = function(){
+  if(scanner){ scanner.stop().catch(function(){}); scanner = null; $("reader").innerHTML = ""; return; }
+  if(typeof Html5Qrcode === "undefined"){ alert("Camera scanner library did not load."); return; }
+  scanner = new Html5Qrcode("reader");
+  var F = Html5QrcodeSupportedFormats;
+  scanner.start({facingMode:"environment"},
+    {fps:10, qrbox:{width:280,height:120}, formatsToSupport:[F.CODE_128,F.CODE_39,F.EAN_13,F.QR_CODE]},
+    function(text){ $("usn").value = text; scanner.stop().catch(function(){}); scanner = null; $("reader").innerHTML = ""; lookup(text); },
+    function(){}
+  ).catch(function(){ alert("Could not open the camera. Use a USB scanner or type the USN."); scanner = null; });
+};
+</script>
+</body>
+</html>
