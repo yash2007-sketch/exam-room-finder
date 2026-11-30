@@ -61,14 +61,53 @@ textarea{width:100%;margin-top:10px;font:inherit;font-size:.9rem;padding:10px;bo
 
 </main>
 
+<script>
+// Shows any script error as a red bar at the top of the page (remove once everything works)
+window.addEventListener("error", function(e){
+  var d = document.createElement("div");
+  d.style.cssText = "background:#c92a2a;color:#fff;padding:8px 12px;font:14px system-ui";
+  d.textContent = "Script error: " + e.message;
+  document.body.insertBefore(d, document.body.firstChild);
+});
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <script>
-var scanner = null, USN_RE = /^1[A-Z]{2}\d{2}[A-Z]{2,3}\d{3}$/, lastRead = "", reads = 0, lastWarn = 0;
-
-function stopScan(){
-  if(scanner){ scanner.stop().catch(function(){}); scanner = null; $("reader").innerHTML = ""; }
+var $ = function(id){return document.getElementById(id)};
+function esc(x){return String(x).replace(/[<>&]/g,"")}
+var hideTimer = null;
+function show(html){
+  var box = $("out"); box.hidden = false; box.innerHTML = html;
+  clearTimeout(hideTimer);
+  var bar = box.querySelector(".timer i");
+  if(bar){ bar.style.transition = "width 10s linear"; setTimeout(function(){bar.style.width="0"},50); }
+  hideTimer = setTimeout(function(){ box.hidden = true; $("usn").value = ""; $("usn").focus(); }, 10000);
 }
 
+async function lookup(v){
+  v = (v || $("usn").value).trim().toUpperCase().replace(/\s/g,"");
+  if(!v) return;
+  try{
+    var res = await fetch("/api/seating?usn=" + encodeURIComponent(v), {cache:"no-store"});
+    if(res.status === 404){
+      show('<p class="err">No allotment found for ' + esc(v) + '.<br><small>Check the USN or contact the exam section.</small></p><div class="timer"><i></i></div>');
+      return;
+    }
+    if(!res.ok) throw new Error("bad");
+    var r = await res.json();
+    var cells = [["Exam",r.exam],["Block",r.block],["Floor",r.floor],["Subject",r.subject],["Date",r.date],["Time",r.time]]
+      .filter(function(x){return x[1]})
+      .map(function(x){return "<div><span class='label'>"+x[0]+"</span><b>"+esc(x[1])+"</b></div>"}).join("");
+    show('<div class="result"><div class="label">' + esc(v) + ' · Your room</div><div class="room">' + esc(r.room) +
+         '</div><div class="grid">' + cells + '</div><div class="timer"><i></i></div></div>');
+  }catch(e){
+    show('<p class="err">Could not reach the server. Please try again.</p><div class="timer"><i></i></div>');
+  }
+}
+$("go").onclick = function(){ lookup(); };
+$("usn").addEventListener("keydown", function(e){ if(e.key === "Enter") lookup(); });
+
+var scanner = null, USN_RE = /^1[A-Z]{2}\d{2}[A-Z]{2,3}\d{3}$/, lastRead = "", reads = 0, lastWarn = 0;
+function stopScan(){ if(scanner){ scanner.stop().catch(function(){}); scanner = null; $("reader").innerHTML = ""; } }
 function onScan(raw, res){
   var text = String(raw).trim().toUpperCase().replace(/\s/g,"");
   var fmt = (res && res.result && res.result.format && res.result.format.formatName) || "";
@@ -82,7 +121,6 @@ function onScan(raw, res){
   show('<p class="err">The camera read “' + esc(text) + '”' + (fmt ? ' (' + esc(fmt) + ')' : '') +
        ', which is not a USN.<br><small>Hold the card flat and steady, or type your USN.</small></p><div class="timer"><i></i></div>');
 }
-
 $("cam").onclick = function(){
   if(scanner){ stopScan(); return; }
   if(typeof Html5Qrcode === "undefined"){ alert("Camera scanner library did not load."); return; }
